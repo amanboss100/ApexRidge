@@ -1,0 +1,11 @@
+<resources>
+    <color name="bg_deep">#080D14</color>
+    <color name="glass_fill">#99080D14</color>
+    <color name="glass_fill_pressed">#CC0E1C2B</color>
+    <color name="cyan_neon">#00E5FF</color>
+    <color name="green_neon">#00FF88</color>
+    <color name="red_brake">#FF4D6D</color>
+    <color name="amber_nitro">#FFB703</color>
+    <color name="text_primary">#E8F4FA</color>
+    <color name="text_muted">#8FA8B8</color>
+</resources>
