@@ -6,6 +6,7 @@ import android.opengl.GLES30
 import android.opengl.GLUtils
 import com.apexridge.game.world.PerlinNoise
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 
 object ProceduralTextures {
@@ -16,11 +17,13 @@ object ProceduralTextures {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val n = PerlinNoise.tileable(u, v, 8f, 11)
-                val blade = PerlinNoise.tileable(u, v, 28f, 37)
-                val g = (88 + n * 48 + blade * 24).toInt().coerceIn(50, 175)
-                val r = (42 + n * 28 + blade * 10).toInt().coerceIn(25, 110)
-                val b = (32 + n * 18).toInt().coerceIn(18, 70)
+                val patch = PerlinNoise.tileable(u, v, 6f, 11)
+                val fine = PerlinNoise.tileable(u, v, 24f, 37)
+                val dry = PerlinNoise.tileable(u, v, 10f, 73)
+                // Natural desaturated alpine olive/meadow grass
+                val r = (58 + patch * 24 + dry * 28 + fine * 12).toInt().coerceIn(38, 128)
+                val g = (74 + patch * 30 + dry * 14 + fine * 16).toInt().coerceIn(50, 138)
+                val b = (38 + patch * 12 + fine * 8).toInt().coerceIn(26, 72)
                 bmp.setPixel(x, y, Color.rgb(r, g, b))
             }
         }
@@ -33,11 +36,11 @@ object ProceduralTextures {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val n = PerlinNoise.tileable(u, v, 10f, 53)
-                val grit = PerlinNoise.tileable(u, v, 32f, 91)
-                val r = (108 + n * 40 + grit * 22).toInt().coerceIn(60, 175)
-                val g = (78 + n * 28 + grit * 16).toInt().coerceIn(45, 130)
-                val b = (50 + n * 18 + grit * 10).toInt().coerceIn(30, 95)
+                val n = PerlinNoise.tileable(u, v, 8f, 53)
+                val grit = PerlinNoise.tileable(u, v, 30f, 91)
+                val r = (92 + n * 32 + grit * 20).toInt().coerceIn(55, 148)
+                val g = (74 + n * 24 + grit * 14).toInt().coerceIn(45, 120)
+                val b = (56 + n * 18 + grit * 10).toInt().coerceIn(35, 96)
                 bmp.setPixel(x, y, Color.rgb(r, g, b))
             }
         }
@@ -50,13 +53,13 @@ object ProceduralTextures {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val n = PerlinNoise.tileable(u, v, 6f, 107)
-                val strata = (sin(v * 24f + n * 3.5f) * 0.5f + 0.5f)
-                val crack = PerlinNoise.tileable(u, v, 20f, 139)
-                val base = (76 + n * 36 + strata * 26 + crack * 18).toInt().coerceIn(42, 165)
-                val r = (base + 4).coerceAtMost(255)
-                val g = (base + 2).coerceAtMost(255)
-                val b = (base + 8).coerceAtMost(255)
+                val macro = PerlinNoise.tileable(u, v, 6f, 107)
+                val strata = sin(v * 20f + macro * 4.2f) * 0.5f + 0.5f
+                val crack = PerlinNoise.tileable(u, v, 22f, 139)
+                val luma = (78 + macro * 30 + strata * 22 + crack * 18).toInt().coerceIn(48, 154)
+                val r = (luma + 3).coerceAtMost(255)
+                val g = (luma + 1).coerceAtMost(255)
+                val b = (luma + 5).coerceAtMost(255)
                 bmp.setPixel(x, y, Color.rgb(r, g, b))
             }
         }
@@ -69,11 +72,11 @@ object ProceduralTextures {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val ripple = (sin((u * 12f + v * 4f) * Math.PI.toFloat() * 2f + PerlinNoise.tileable(u, v, 5f, 17) * 2.2f) * 0.5f + 0.5f)
-                val grain = PerlinNoise.tileable(u, v, 30f, 71)
-                val r = (176 + ripple * 26 + grain * 16).toInt().coerceIn(140, 230)
-                val g = (156 + ripple * 22 + grain * 14).toInt().coerceIn(120, 210)
-                val b = (112 + ripple * 16 + grain * 12).toInt().coerceIn(85, 165)
+                val ripple = sin((u * 10f + v * 3f) * Math.PI.toFloat() * 2f + PerlinNoise.tileable(u, v, 5f, 17) * 2.0f) * 0.5f + 0.5f
+                val grain = PerlinNoise.tileable(u, v, 28f, 71)
+                val r = (146 + ripple * 22 + grain * 14).toInt().coerceIn(115, 194)
+                val g = (132 + ripple * 18 + grain * 12).toInt().coerceIn(102, 176)
+                val b = (106 + ripple * 14 + grain * 10).toInt().coerceIn(82, 146)
                 bmp.setPixel(x, y, Color.rgb(r, g, b))
             }
         }
@@ -86,28 +89,37 @@ object ProceduralTextures {
             for (x in 0 until size) {
                 val u = x.toFloat() / size
                 val v = y.toFloat() / size
-                val noise = PerlinNoise.tileable(u, v, 24f, 19)
-                var r = (34 + noise * 18).toInt().coerceIn(24, 62)
-                var g = (38 + noise * 18).toInt().coerceIn(26, 66)
-                var b = (44 + noise * 20).toInt().coerceIn(30, 74)
+                val agg = PerlinNoise.tileable(u, v, 32f, 19)
+                val macro = PerlinNoise.tileable(u, v, 8f, 61)
+                // Dark weathered asphalt with subtle tire-track darkening
+                val trackL = exp(-((u - 0.30f) * (u - 0.30f)) / 0.008f)
+                val trackR = exp(-((u - 0.70f) * (u - 0.70f)) / 0.008f)
+                val tireWear = (trackL + trackR) * 14f
 
-                // Outer edge cyan/white shoulder line
+                var base = (54f + agg * 22f + macro * 12f - tireWear).toInt().coerceIn(28, 92)
+                var r = base
+                var g = base
+                var b = (base + 2).coerceAtMost(255)
+
                 val edge = abs(u - 0.5f)
-                if (edge > 0.44f) {
-                    // Subtle red/cyan apex rumble curb
-                    val block = ((v * 6f).toInt() % 2 == 0)
-                    if (block) {
-                        r = 0; g = 215; b = 245
-                    } else {
-                        r = 225; g = 235; b = 242
-                    }
-                } else if (edge > 0.39f && edge < 0.415f) {
-                    r = 210; g = 225; b = 235
+                // Gravel shoulder right at the outer edge
+                if (edge > 0.455f) {
+                    val gv = (86 + agg * 26).toInt().coerceIn(60, 128)
+                    r = gv; g = gv - 6; b = gv - 16
+                } else if (edge > 0.405f && edge < 0.432f) {
+                    // Slightly weathered solid white highway edge line
+                    val wear = (0.76f + macro * 0.24f)
+                    r = (214 * wear).toInt()
+                    g = (212 * wear).toInt()
+                    b = (206 * wear).toInt()
                 }
 
-                // Dashed neon-green/white center stripe
-                if (edge < 0.018f && (v * 4f) % 1f < 0.52f) {
-                    r = 40; g = 245; b = 165
+                // Dashed amber/yellow mountain highway center line
+                if (edge < 0.015f && ((v * 3.0f) % 1.0f) < 0.46f) {
+                    val wear = (0.82f + macro * 0.18f)
+                    r = (224 * wear).toInt()
+                    g = (176 * wear).toInt()
+                    b = (56 * wear).toInt()
                 }
 
                 bmp.setPixel(x, y, Color.rgb(r, g, b))

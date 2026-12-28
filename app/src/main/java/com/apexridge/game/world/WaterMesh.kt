@@ -8,10 +8,10 @@ import java.nio.ByteOrder
 class WaterMesh {
     private val vao: Int
     private val indexCount: Int
-    private val shader: ShaderProgram
+    private val shader = ShaderProgram(WATER_VS, WATER_FS, "WaterPBR")
 
     init {
-        val grid = 96
+        val grid = 104
         val half = PerlinNoise.WORLD_HALF
         val step = (half * 2f) / grid
         val verts = FloatArray((grid + 1) * (grid + 1) * 3)
@@ -31,16 +31,10 @@ class WaterMesh {
         val row = grid + 1
         for (gz in 0 until grid) {
             for (gx in 0 until grid) {
-                val a = gz * row + gx
-                val b = a + 1
-                val c = a + row
-                val d = c + 1
-                indices[ii++] = a
-                indices[ii++] = c
-                indices[ii++] = b
-                indices[ii++] = b
-                indices[ii++] = c
-                indices[ii++] = d
+                val a = gz * row + gx; val b = a + 1
+                val c = a + row; val d = c + 1
+                indices[ii++] = a; indices[ii++] = c; indices[ii++] = b
+                indices[ii++] = b; indices[ii++] = c; indices[ii++] = d
             }
         }
         indexCount = indices.size
@@ -65,8 +59,6 @@ class WaterMesh {
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0)
         GLES30.glBindVertexArray(0)
-
-        shader = ShaderProgram(WATER_VS, WATER_FS, "Water")
     }
 
     fun draw(vp: FloatArray, camPos: FloatArray, sunDir: FloatArray, time: Float) {
@@ -77,7 +69,6 @@ class WaterMesh {
         shader.setVec3("uCamPos", camPos[0], camPos[1], camPos[2])
         shader.setVec3("uSunDir", sunDir[0], sunDir[1], sunDir[2])
         shader.setFloat("uTime", time)
-
         GLES30.glBindVertexArray(vao)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
@@ -93,9 +84,9 @@ out vec3 vWorldPos;
 out float vWaveH;
 void main() {
     vec3 p = aPos;
-    float w1 = sin(p.x * 0.14 + uTime * 1.9) * 0.28;
-    float w2 = cos(p.z * 0.19 - uTime * 1.5) * 0.22;
-    float w3 = sin((p.x + p.z) * 0.29 + uTime * 2.4) * 0.10;
+    float w1 = sin(p.x * 0.14 + uTime * 1.6) * 0.18;
+    float w2 = cos(p.z * 0.21 - uTime * 1.3) * 0.14;
+    float w3 = sin((p.x - p.z) * 0.34 + uTime * 2.1) * 0.06;
     p.y += (w1 + w2 + w3);
     vWaveH = w1 + w2 + w3;
     vWorldPos = p;
@@ -112,34 +103,46 @@ uniform vec3 uSunDir;
 uniform float uTime;
 out vec4 fragColor;
 
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
 void main() {
-    // Analytic animated wave normal
-    float nx = cos(vWorldPos.x * 0.14 + uTime * 1.9) * 0.16 + sin(vWorldPos.x * 0.55 - uTime * 2.8) * 0.08;
-    float nz = -sin(vWorldPos.z * 0.19 - uTime * 1.5) * 0.14 + cos(vWorldPos.z * 0.48 + uTime * 2.3) * 0.08;
+    // Layered analytic ripples for crisp sky & sun reflections
+    float nx = cos(vWorldPos.x * 0.14 + uTime * 1.6) * 0.10
+             + sin(vWorldPos.x * 0.75 + vWorldPos.z * 0.42 - uTime * 2.6) * 0.055;
+    float nz = -sin(vWorldPos.z * 0.21 - uTime * 1.3) * 0.09
+             + cos(vWorldPos.z * 0.68 - vWorldPos.x * 0.38 + uTime * 2.1) * 0.055;
     vec3 N = normalize(vec3(-nx, 1.0, -nz));
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(uSunDir);
+    vec3 R = reflect(-V, N);
+
+    // Reflected golden-hour sky gradient
+    float rh = clamp(R.y, 0.0, 1.0);
+    vec3 reflSky = mix(vec3(0.62, 0.66, 0.70), vec3(0.08, 0.24, 0.52), pow(rh, 0.6));
+    float reflSun = max(dot(R, L), 0.0);
+    reflSky += vec3(1.0, 0.80, 0.50) * pow(reflSun, 8.0) * 0.85;
+
+    // Schlick Fresnel + deep alpine water absorption
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.5);
+    vec3 deepWater = vec3(0.015, 0.085, 0.13);
+    vec3 lit = mix(deepWater, reflSky, clamp(fresnel * 1.15, 0.0, 0.94));
+
+    // Crisp sun glitter path across water
     vec3 H = normalize(L + V);
-
-    // Fresnel sky reflection blending deep ocean teal to neon horizon cyan
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-    vec3 deepCol = vec3(0.02, 0.17, 0.26);
-    vec3 skyRefl = vec3(0.10, 0.58, 0.78);
-    vec3 col = mix(deepCol, skyRefl, clamp(fresnel * 1.2, 0.0, 0.92));
-
-    // Specular solar glint
-    float spec = pow(max(dot(N, H), 0.0), 96.0);
-    col += vec3(0.85, 0.97, 1.0) * spec * 1.25;
+    lit += vec3(1.2, 0.98, 0.72) * pow(max(dot(N, H), 0.0), 220.0) * 2.4;
 
     // Subtle crest foam
-    float foam = smoothstep(0.32, 0.55, vWaveH);
-    col = mix(col, vec3(0.75, 0.94, 1.0), foam * 0.45);
+    float foam = smoothstep(0.24, 0.38, vWaveH);
+    lit = mix(lit, vec3(0.82, 0.86, 0.90), foam * 0.38);
 
-    // Distance fog
     float dist = length(uCamPos - vWorldPos);
-    float fog = smoothstep(140.0, 390.0, dist);
-    vec3 fogColor = vec3(0.06, 0.12, 0.20);
-    fragColor = vec4(mix(col, fogColor, fog), 0.80);
+    float fog = smoothstep(95.0, 340.0, dist);
+    float sunAmt = max(dot(-V, L), 0.0);
+    vec3 fogColor = mix(vec3(0.38, 0.46, 0.56), vec3(0.86, 0.62, 0.36), pow(sunAmt, 3.0) * 0.7);
+    vec3 col = pow(aces(mix(lit, fogColor, fog)), vec3(1.0 / 2.2));
+    fragColor = vec4(col, 0.86);
 }
 """
     }

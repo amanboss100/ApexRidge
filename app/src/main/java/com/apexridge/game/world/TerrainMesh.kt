@@ -16,7 +16,7 @@ class TerrainMesh(
     private val shader: ShaderProgram
 
     init {
-        val grid = 150
+        val grid = 156
         val size = PerlinNoise.WORLD_HALF * 2f
         val step = size / grid
         val verts = FloatArray((grid + 1) * (grid + 1) * 8)
@@ -35,8 +35,8 @@ class TerrainMesh(
                 verts[vi++] = n[0]
                 verts[vi++] = n[1]
                 verts[vi++] = n[2]
-                verts[vi++] = gx.toFloat() * 0.22f
-                verts[vi++] = gz.toFloat() * 0.22f
+                verts[vi++] = gx.toFloat() * 0.24f
+                verts[vi++] = gz.toFloat() * 0.24f
             }
         }
 
@@ -48,12 +48,8 @@ class TerrainMesh(
                 val b = a + 1
                 val c = a + row
                 val d = c + 1
-                indices[ii++] = a
-                indices[ii++] = c
-                indices[ii++] = b
-                indices[ii++] = b
-                indices[ii++] = c
-                indices[ii++] = d
+                indices[ii++] = a; indices[ii++] = c; indices[ii++] = b
+                indices[ii++] = b; indices[ii++] = c; indices[ii++] = d
             }
         }
         indexCount = indices.size
@@ -84,7 +80,7 @@ class TerrainMesh(
         GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 24)
         GLES30.glBindVertexArray(0)
 
-        shader = ShaderProgram(TERRAIN_VS, TERRAIN_FS, "TerrainSplat")
+        shader = ShaderProgram(TERRAIN_VS, TERRAIN_FS, "TerrainSplatPBR")
     }
 
     fun draw(vp: FloatArray, camPos: FloatArray, sunDir: FloatArray) {
@@ -146,42 +142,65 @@ uniform vec3 uSunDir;
 
 out vec4 fragColor;
 
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
 void main() {
     vec3 N = normalize(vNormal);
     vec3 L = normalize(uSunDir);
+    vec3 V = normalize(uCamPos - vWorldPos);
     float h = vWorldPos.y;
     float slope = 1.0 - clamp(N.y, 0.0, 1.0);
 
-    // Dual-scale texture sampling to eliminate visible tiling
-    vec3 grassCol = mix(texture(uGrass, vUV).rgb, texture(uGrass, vUV * 0.27).rgb, 0.45);
-    vec3 dirtCol  = mix(texture(uDirt,  vUV).rgb, texture(uDirt,  vUV * 0.31).rgb, 0.45);
-    vec3 rockCol  = mix(texture(uRock,  vUV).rgb, texture(uRock,  vUV * 0.23).rgb, 0.45);
-    vec3 sandCol  = mix(texture(uSand,  vUV).rgb, texture(uSand,  vUV * 0.29).rgb, 0.40);
+    // Linearize textures + dual-scale anti-tiling blend
+    vec3 grassCol = pow(mix(texture(uGrass, vUV).rgb, texture(uGrass, vUV * 0.23).rgb, 0.45), vec3(2.2));
+    vec3 dirtCol  = pow(mix(texture(uDirt,  vUV).rgb, texture(uDirt,  vUV * 0.29).rgb, 0.45), vec3(2.2));
+    vec3 rockCol  = pow(mix(texture(uRock,  vUV).rgb, texture(uRock,  vUV * 0.19).rgb, 0.45), vec3(2.2));
+    vec3 sandCol  = pow(mix(texture(uSand,  vUV).rgb, texture(uSand,  vUV * 0.27).rgb, 0.40), vec3(2.2));
 
-    // 4-Layer Splat Mapping weights by elevation & slope
-    float wSand  = 1.0 - smoothstep(0.0, 3.2, h);
-    float wRock  = clamp(smoothstep(0.24, 0.56, slope) + smoothstep(14.0, 24.0, h) * 0.85, 0.0, 1.0);
-    float wDirt  = smoothstep(0.12, 0.30, slope) * (1.0 - wRock) * 0.85;
+    // Procedural bump/micro-normal perturbation from height detail
+    float gx = dFdx(dot(rockCol, vec3(0.33))) * 1.4;
+    float gy = dFdy(dot(rockCol, vec3(0.33))) * 1.4;
+    N = normalize(N - vec3(gx, 0.0, gy) * (0.45 + slope * 0.9));
+
+    // 4-Layer Splat Mapping weights
+    float wSand  = 1.0 - smoothstep(-0.2, 2.8, h);
+    float wRock  = clamp(smoothstep(0.22, 0.54, slope) + smoothstep(13.5, 24.0, h) * 0.85, 0.0, 1.0);
+    float wDirt  = smoothstep(0.10, 0.28, slope) * (1.0 - wRock) * 0.78;
     float wGrass = max(1.0 - wSand - wRock - wDirt, 0.0);
 
     float wSum = max(wSand + wDirt + wGrass + wRock, 0.001);
     vec3 albedo = (sandCol * wSand + dirtCol * wDirt + grassCol * wGrass + rockCol * wRock) / wSum;
 
-    // Slight snow/mist tint on highest alpine ridges
-    float snow = smoothstep(21.0, 30.0, h) * (1.0 - smoothstep(0.32, 0.62, slope));
-    albedo = mix(albedo, vec3(0.76, 0.86, 0.94), snow * 0.65);
+    // Snow caps on highest alpine ridges
+    float snow = smoothstep(20.5, 29.0, h) * (1.0 - smoothstep(0.32, 0.62, slope));
+    albedo = mix(albedo, vec3(0.76, 0.82, 0.88), snow * 0.72);
 
-    // Directional sun + sky hemisphere ambient
+    // Wet shoreline darkening near water level
+    float wet = 1.0 - smoothstep(0.1, 1.25, h);
+    albedo *= (1.0 - wet * 0.32);
+
+    // Golden-hour sunlight + cool sky hemisphere ambient
     float diff = max(dot(N, L), 0.0);
     float hemi = N.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.09, 0.13, 0.18), vec3(0.24, 0.36, 0.48), hemi);
-    vec3 lit = albedo * (ambient + diff * vec3(1.0, 0.95, 0.84) * 0.92);
+    vec3 ambient = mix(vec3(0.08, 0.09, 0.11), vec3(0.26, 0.34, 0.46), hemi);
+    vec3 lit = albedo * (ambient + diff * vec3(1.85, 1.52, 1.15));
 
-    // Distance fog matching atmospheric twilight horizon
+    // Subtle sheen on wet sand
+    vec3 H = normalize(L + V);
+    float wetSpec = pow(max(dot(N, H), 0.0), 48.0) * wet * 0.35;
+    lit += vec3(1.0, 0.90, 0.75) * wetSpec;
+
+    // Aerial perspective scattering matching golden sky dome
     float dist = length(uCamPos - vWorldPos);
-    float fog = smoothstep(135.0, 390.0, dist);
-    vec3 fogColor = vec3(0.06, 0.12, 0.20);
-    fragColor = vec4(mix(lit, fogColor, fog), 1.0);
+    float fog = smoothstep(95.0, 340.0, dist);
+    float sunAmt = max(dot(-V, L), 0.0);
+    vec3 fogColor = mix(vec3(0.38, 0.46, 0.56), vec3(0.86, 0.62, 0.36), pow(sunAmt, 3.0) * 0.7);
+    vec3 col = mix(lit, fogColor, fog);
+
+    col = pow(aces(col), vec3(1.0 / 2.2));
+    fragColor = vec4(col, 1.0);
 }
 """
     }
